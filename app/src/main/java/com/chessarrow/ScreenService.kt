@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -18,7 +19,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.WindowManager
+import java.util.concurrent.Executors
 
 class ScreenService : Service() {
     private var projection: MediaProjection? = null
@@ -28,6 +32,11 @@ class ScreenService : Service() {
     private var arrow: ArrowView? = null
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+
+    private val tracker = GameTracker()
+    private var prevRead: IntArray? = null
+    private var lastKey = ""
+    private val exec = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,15 +60,21 @@ class ScreenService : Service() {
         val data = intent.getParcelableExtra<Intent>("data")
         if (data == null) { stopSelf(); return START_NOT_STICKY }
 
+        PieceReader.load(this)
+
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(code, data)
         projection!!.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() { stopSelf() }
         }, handler)
 
-        val dm = resources.displayMetrics
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        getSystemService(DisplayManager::class.java)
+            .getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm)
         val w = dm.widthPixels
         val h = dm.heightPixels
+
         reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         display = projection!!.createVirtualDisplay(
             "cap", w, h, dm.densityDpi,
@@ -101,27 +116,83 @@ class ScreenService : Service() {
         val img = reader?.acquireLatestImage()
         if (img != null) {
             try {
-                val rect = BoardDetector.detect(toBitmap(img))
-                val a = arrow!!
-                a.board = rect
-                if (rect == null) {
-                    a.show = false
-                    a.label = "ChessArrow: no board found"
-                } else {
-                    a.label = "ChessArrow: board found (demo arrow)"
-                    val sq = rect.width() / 8f
-                    // DEMO ONLY: assumes white at bottom, e2 -> e4
-                    a.fx = rect.left + 4.5f * sq; a.fy = rect.top + (7 - 1 + 0.5f) * sq
-                    a.tx = rect.left + 4.5f * sq; a.ty = rect.top + (7 - 3 + 0.5f) * sq
-                    a.show = true
-                }
+                val bmp = toBitmap(img)
+                process(bmp)
+                bmp.recycle()
+            } catch (e: Exception) {
+                arrow?.label = "ChessArrow error: " + e.javaClass.simpleName
             } finally {
                 img.close()
             }
         }
         arrow?.alpha = 1f
         arrow?.invalidate()
-        handler.postDelayed(tick, 1000)
+        handler.postDelayed(tick, 500)
+    }
+
+    private fun process(bmp: Bitmap) {
+        val a = arrow!!
+        val rect = BoardDetector.detect(bmp)
+        a.board = rect
+        if (rect == null) {
+            a.show = false; a.label = "ChessArrow: no board found"; lastKey = ""; return
+        }
+        val f = PieceReader.features(bmp, rect)
+        val cal = PieceReader.tryCalibrate(f)
+        if (cal != 0) {
+            PieceReader.save(this)
+            tracker.reset(cal == 1)
+            prevRead = null
+        }
+        if (!PieceReader.ready()) {
+            a.show = false; a.label = "ChessArrow: start a NEW game so I can learn the pieces"; return
+        }
+        if (!tracker.started) tracker.whiteBottom = PieceReader.guessWhiteBottom(f)
+        val wb = tracker.whiteBottom
+        val b = PieceReader.readBoard(f, wb)
+        if (b == null) {
+            a.show = false; a.label = "ChessArrow: reading board..."; lastKey = ""; prevRead = null; return
+        }
+        val prev = prevRead
+        prevRead = b
+        if (prev == null || !prev.contentEquals(b)) {
+            a.show = false; a.label = "ChessArrow: board changed..."; lastKey = ""; return
+        }
+        val pos = tracker.update(b)
+        if (pos.white != wb) {
+            a.show = false; a.label = "ChessArrow: opponent's turn"; lastKey = ""; return
+        }
+        val key = b.joinToString(",") + pos.white + pos.castle + pos.ep
+        if (key == lastKey) return
+        lastKey = key
+        a.show = false
+        a.label = "ChessArrow: thinking..."
+        val elo = getSharedPreferences("cfg", MODE_PRIVATE).getInt("elo", 1400)
+        val r = Rect(rect)
+        exec.execute {
+            val m = Engine.choose(pos, elo)
+            handler.post {
+                if (!running || lastKey != key) return@post
+                val v = arrow ?: return@post
+                if (m == null) { v.label = "ChessArrow: game over"; v.invalidate(); return@post }
+                val from = m and 63
+                val to = (m shr 6) and 63
+                fun cx(sq: Int): Float {
+                    val file = sq and 7
+                    val col = if (wb) file else 7 - file
+                    return r.left + (col + 0.5f) * r.width() / 8f
+                }
+                fun cy(sq: Int): Float {
+                    val rank = sq shr 3
+                    val row = if (wb) 7 - rank else rank
+                    return r.top + (row + 0.5f) * r.height() / 8f
+                }
+                v.fx = cx(from); v.fy = cy(from); v.tx = cx(to); v.ty = cy(to)
+                v.show = true
+                v.label = "ChessArrow: your move (Elo $elo)"
+                v.invalidate()
+            }
+        }
     }
 
     private fun toBitmap(img: Image): Bitmap {
@@ -131,12 +202,15 @@ class ScreenService : Service() {
             img.width + rowPad / p.pixelStride, img.height, Bitmap.Config.ARGB_8888
         )
         full.copyPixelsFromBuffer(p.buffer)
-        return Bitmap.createBitmap(full, 0, 0, img.width, img.height)
+        val cropped = Bitmap.createBitmap(full, 0, 0, img.width, img.height)
+        if (cropped !== full) full.recycle()
+        return cropped
     }
 
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
+        exec.shutdownNow()
         try { arrow?.let { wm?.removeView(it) } } catch (_: Exception) {}
         display?.release()
         reader?.close()
