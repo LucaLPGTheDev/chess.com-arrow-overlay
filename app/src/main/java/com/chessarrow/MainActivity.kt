@@ -12,9 +12,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -123,13 +123,12 @@ class MainActivity : Activity() {
             setPadding(dp(25), dp(25), dp(25), dp(18))
         }
 
-        val scroll = android.widget.ScrollView(this).apply {
-            fillViewport = true
+        val scroll: ScrollView = ScrollView(this).apply {
+            this.fillViewport = true
             setBackgroundColor(bg)
             addView(root)
         }
 
-        // HEADER
         root.addView(
             text("♞  ChessArrow", 28f, white, true).apply {
                 setPadding(0, dp(8), 0, dp(4))
@@ -146,7 +145,6 @@ class MainActivity : Activity() {
             }
         )
 
-        // ELO
         val eloCard = card()
         eloText = text("", 15f, green, true)
         eloCard.addView(eloText)
@@ -186,7 +184,6 @@ class MainActivity : Activity() {
         root.addView(eloCard)
         updateElo()
 
-        // SPEED MODE
         val speedCard = card()
         speedCard.addView(
             text("Speed Mode", 15f, white, true)
@@ -226,7 +223,6 @@ class MainActivity : Activity() {
         root.addView(speedCard)
         updateSpeedButtons()
 
-        // FEATURES
         val featuresCard = card()
         featuresCard.addView(
             text("Features", 15f, white, true)
@@ -274,7 +270,6 @@ class MainActivity : Activity() {
 
         root.addView(featuresCard)
 
-        // ACTION BUTTONS
         root.addView(
             actionButton(
                 "1. Allow draw over other apps",
@@ -320,7 +315,6 @@ class MainActivity : Activity() {
             }
         )
 
-        // STATUS
         status = text("Ready", 12f, muted).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(18), 0, dp(5))
