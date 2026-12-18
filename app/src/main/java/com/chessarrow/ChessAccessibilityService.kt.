@@ -2,62 +2,60 @@
 package com.chessarrow
 
 import android.accessibilityservice.AccessibilityService
-import android.util.Log
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 
 class ChessAccessibilityService : AccessibilityService() {
 
-    companion object {
-        private const val TAG = "ChessArrowAccess"
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        current = this
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
-
-        Log.d(
-            TAG,
-            "Event: type=${event.eventType}, package=${event.packageName}"
-        )
-
-        val root = rootInActiveWindow ?: return
-
-        try {
-            inspectNode(root, 0)
-        } finally {
-            root.recycle()
-        }
-    }
-
-    private fun inspectNode(
-        node: AccessibilityNodeInfo,
-        depth: Int
-    ) {
-        if (depth > 20) return
-
-        val description = node.contentDescription
-        val text = node.text
-
-        if (!description.isNullOrBlank() ||
-            !text.isNullOrBlank()
-        ) {
-            Log.d(
-                TAG,
-                "Node: description=$description, text=$text"
-            )
-        }
-
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            try {
-                inspectNode(child, depth + 1)
-            } finally {
-                child.recycle()
-            }
-        }
+        // ChessArrow does not read other apps' window contents.
     }
 
     override fun onInterrupt() {
-        Log.d(TAG, "Accessibility interrupted")
+    }
+
+    override fun onDestroy() {
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    fun tap(x: Float, y: Float, callback: (() -> Unit)? = null) {
+        val path = Path().apply {
+            moveTo(x, y)
+        }
+
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(
+                    path,
+                    0,
+                    60
+                )
+            )
+            .build()
+
+        dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(
+                    gestureDescription: GestureDescription?
+                ) {
+                    callback?.invoke()
+                }
+            },
+            null
+        )
+    }
+
+    companion object {
+        @Volatile
+        var current: ChessAccessibilityService? = null
+            private set
     }
 }
