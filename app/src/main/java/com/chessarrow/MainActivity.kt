@@ -24,7 +24,7 @@ class MainActivity : Activity() {
     private val reqProjection = 1
 
     private val bg = Color.rgb(18, 18, 18)
-    private val card = Color.rgb(30, 30, 30)
+    private val cardColor = Color.rgb(30, 30, 30)
     private val green = Color.rgb(74, 222, 128)
     private val muted = Color.rgb(170, 170, 170)
     private val white = Color.WHITE
@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         getSharedPreferences("cfg", MODE_PRIVATE)
     }
 
-    private fun dp(v: Int) =
+    private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
 
     private fun rounded(color: Int, radius: Int = 16): GradientDrawable {
@@ -57,17 +57,19 @@ class MainActivity : Activity() {
         size: Float,
         color: Int,
         bold: Boolean = false
-    ) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
     }
 
-    private fun card(): LinearLayout {
+    private fun createCard(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(card)
+            background = rounded(cardColor)
             setPadding(dp(18), dp(15), dp(18), dp(15))
             layoutParams = LinearLayout.LayoutParams(
                 -1, -2
@@ -82,21 +84,23 @@ class MainActivity : Activity() {
         color: Int,
         textColor: Int = white,
         onClick: () -> Unit
-    ) = Button(this).apply {
-        text = title
-        isAllCaps = false
-        textSize = 15f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(textColor)
-        background = rounded(color, 14)
-        minHeight = dp(48)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        layoutParams = LinearLayout.LayoutParams(
-            -1, dp(50)
-        ).apply {
-            topMargin = dp(9)
+    ): Button {
+        return Button(this).apply {
+            text = title
+            isAllCaps = false
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textColor)
+            background = rounded(color, 14)
+            minHeight = dp(48)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                -1, dp(50)
+            ).apply {
+                topMargin = dp(9)
+            }
+            setOnClickListener { onClick() }
         }
-        setOnClickListener { onClick() }
     }
 
     private fun updateStatus(message: String, color: Int) {
@@ -123,11 +127,9 @@ class MainActivity : Activity() {
             setPadding(dp(25), dp(25), dp(25), dp(18))
         }
 
-        val scroll: ScrollView = ScrollView(this).apply {
-            this.fillViewport = true
-            setBackgroundColor(bg)
-            addView(root)
-        }
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(bg)
+        scroll.addView(root)
 
         root.addView(
             text("♞  ChessArrow", 28f, white, true).apply {
@@ -145,7 +147,7 @@ class MainActivity : Activity() {
             }
         )
 
-        val eloCard = card()
+        val eloCard = createCard()
         eloText = text("", 15f, green, true)
         eloCard.addView(eloText)
 
@@ -184,10 +186,8 @@ class MainActivity : Activity() {
         root.addView(eloCard)
         updateElo()
 
-        val speedCard = card()
-        speedCard.addView(
-            text("Speed Mode", 15f, white, true)
-        )
+        val speedCard = createCard()
+        speedCard.addView(text("Speed Mode", 15f, white, true))
 
         val speedRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -223,10 +223,8 @@ class MainActivity : Activity() {
         root.addView(speedCard)
         updateSpeedButtons()
 
-        val featuresCard = card()
-        featuresCard.addView(
-            text("Features", 15f, white, true)
-        )
+        val featuresCard = createCard()
+        featuresCard.addView(text("Features", 15f, white, true))
 
         fun addSwitch(
             title: String,
@@ -306,10 +304,7 @@ class MainActivity : Activity() {
         )
 
         root.addView(
-            actionButton(
-                "Stop",
-                Color.rgb(239, 68, 68)
-            ) {
+            actionButton("Stop", Color.rgb(239, 68, 68)) {
                 stopService(Intent(this, ScreenService::class.java))
                 updateStatus("Stopped", Color.rgb(239, 68, 68))
             }
