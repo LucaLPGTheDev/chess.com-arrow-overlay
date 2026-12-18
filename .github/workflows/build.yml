@@ -5,13 +5,35 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
+      - name: Check GitHub connection
+        run: |
+          echo "Checking connection to github.com..."
+
+          for attempt in 1 2 3 4 5 6; do
+            if curl --connect-timeout 10 --max-time 20 -fsSIL https://github.com > /dev/null; then
+              echo "GitHub connection successful."
+              exit 0
+            fi
+
+            echo "Connection failed. Attempt $attempt of 6."
+            sleep 10
+          done
+
+          echo "Cannot connect to github.com after 6 attempts."
+          exit 1
+
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -24,8 +46,8 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Build APK with detailed errors
-        run: gradle assembleDebug --no-daemon --stacktrace --info
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         if: success()
